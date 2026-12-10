@@ -2,7 +2,7 @@
  * Session state for the signed-in user.
  *
  * SCForge reuses the 云术统一身份认证 cookie session issued by
- * `/identity/auth/*`; this store only caches `/identity/auth/me` for the UI.
+ * `/identity/auth/*`; this store only caches `/identity/auth/status` for the UI.
  */
 import { computed, readonly, ref } from 'vue'
 import { authApi } from '@/api/auth'
@@ -19,7 +19,7 @@ async function load(force = false): Promise<AccountUser | null> {
 
   loading.value = true
   inflight = authApi
-    .me()
+    .status()
     .then((result) => {
       user.value = result
       loaded = true

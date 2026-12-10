@@ -46,18 +46,21 @@ pnpm theme      # 重新生成配色令牌 src/styles/m3-color-tokens.css
 | `/admin/admins` | AdminAdminsPage | 管理员与权限：搜索用户、指定角色、勾选权限、撤销（仅超管） |
 | `/upload` | UploadPage | 发布插件；带 `?plugin=<id>` 时只发布新版本（需登录） |
 | `/dashboard` | DashboardPage | 我的插件与统计（需登录） |
-| `/login` | LoginPage | 使用云术统一身份（Casdoor）登录 |
+| `/login` | LoginPage | 使用云术统一身份登录 |
 | `/auth/callback` | AuthCallbackPage | 授权回调，换取 Cookie 会话 |
 | 其它 | NotFoundPage | 404 |
 
 ## 认证
 
-沿用 Cloudery 主站的 Casdoor 授权码流程与 **HttpOnly Cookie 会话**（前端不接触令牌）：
+沿用云术统一身份的授权码流程与 **HttpOnly Cookie 会话**（前端不接触令牌）。2026-11 起授权端点由自建
+身份中心扮演（`config.identity`，Casdoor 已不在链路里），参数名与回调流程不变：
 
 1. `LoginPage` 取 `GET /identity/auth/config` 与 `GET /identity/auth/state`，把回跳目标写入 `sessionStorage`；
-2. 跳转 Casdoor 授权页，登录后浏览器回到 `/auth/callback`（携带 `code` 与 `state`）；
-3. `AuthCallbackPage` 调 `POST /identity/auth/callback`，服务端校验 `state` 后建立会话，前端再调
-   `GET /identity/auth/status` 读当前用户。
+2. 跳转 `{identity.endpoint}/login/oauth/authorize`，登录并在身份中心确认授权后回到 `/auth/callback`
+   （携带 `code` 与 `state`）；
+3. `AuthCallbackPage` 调 `POST /identity/auth/callback`，服务端校验 `state` 后建立会话。自建通道的回调
+   只回 `{ success, message }`、**不带 `user`**，因此前端随后调 `GET /identity/auth/me` 取账号；
+   页面刷新时的登录态仍以 `GET /identity/auth/status` 为准（它还会校验站点授权凭证）。
 
 所有请求都带 `credentials: 'include'`（见 `src/api/http.ts`）；未登录的写操作由后端返回
 `401 { success:false, message:"请先登录" }`，前端据此提示并引导登录。

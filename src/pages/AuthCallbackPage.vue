@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { IconClose, IconLogin, IconSchedule } from '@/icons'
 import { M3Button, M3Icon } from '@clderystd/m3-ui'
 import { authApi } from '@/api/auth'
+import type { AccountUser } from '@/api/types'
 import { useAuth } from '@/composables/useAuth'
 import { useSnackbar } from '@/composables/useSnackbar'
 
@@ -20,25 +21,51 @@ function landing(): string {
   return stored && stored.startsWith('/') ? stored : '/'
 }
 
+/** 登录成功后统一收尾：清掉一次性状态、提示并回到落地页。 */
+async function finish(user: AccountUser): Promise<void> {
+  setUser(user)
+  window.sessionStorage.removeItem('scforge:login-redirect')
+  window.sessionStorage.removeItem('scforge:callback-uri')
+  snackbar.success(`欢迎回来，${user.username}`)
+  await router.replace(landing())
+}
+
 onMounted(async () => {
+  // 授权被拒绝 / 上游报错时，身份中心会把错误放在查询串里回来。
+  const oauthError = typeof route.query.error === 'string' ? route.query.error : ''
+  if (oauthError) {
+    const description = typeof route.query.error_description === 'string' ? route.query.error_description : ''
+    state.value = 'error'
+    message.value = description || `授权未完成（${oauthError}），请重新登录。`
+    return
+  }
+
   const code = typeof route.query.code === 'string' ? route.query.code : ''
   const oauthState = typeof route.query.state === 'string' ? route.query.state : ''
   const redirectUri = window.sessionStorage.getItem('scforge:callback-uri') ?? `${window.location.origin}/auth/callback`
 
   if (!code || !oauthState) {
+    // 直接打开回调页、或旧链接里参数被剥掉：已经有本站在效会话就直接回去。
+    const existing = await authApi.status().catch(() => null)
+    if (existing) {
+      await finish(existing)
+      return
+    }
     state.value = 'error'
     message.value = '登录回调缺少必要参数（code / state），请重新登录。'
     return
   }
 
   try {
-    const result = await authApi.callback(code, oauthState, redirectUri)
-    setUser(result.user)
-    window.sessionStorage.removeItem('scforge:login-redirect')
-    window.sessionStorage.removeItem('scforge:callback-uri')
-    snackbar.success(`欢迎回来，${result.user.username}`)
-    await router.replace(landing())
+    await finish(await authApi.callback(code, oauthState, redirectUri))
   } catch (caught) {
+    // 授权码是一次性的：上一次已经换到会话、只是本页崩了的话，刷新会拿到
+    // 「授权码无效」。此时只要本站会话已成立，就当登录成功，不把用户挡在错误页。
+    const existing = await authApi.status().catch(() => null)
+    if (existing) {
+      await finish(existing)
+      return
+    }
     state.value = 'error'
     message.value = caught instanceof Error ? caught.message : '登录失败，请重试。'
   }
