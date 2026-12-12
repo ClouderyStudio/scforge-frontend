@@ -31,6 +31,12 @@ export type ResourceKind = 'plugin' | 'mod'
 export type ContentStatus = 'pending' | 'published' | 'rejected'
 
 /**
+ * 自动审核结论（后端 `AiVerdict`）：
+ * safe 通过、suspect 存疑、violation 违规、unavailable 模型不可用、blocked 包体规则拦截。
+ */
+export type AiVerdict = 'safe' | 'suspect' | 'violation' | 'unavailable' | 'blocked'
+
+/**
  * 访问方式（与后端 `ScforgeAccessMode` 一一对应）：
  * - `public`：公开，进目录，任何人可下载。
  * - `password`：口令访问，不进目录；提交口令换取解锁令牌后可访问。
@@ -82,6 +88,12 @@ export interface PluginSummary {
   reviewNote: string | null
   reviewedAt: string | null
   reviewedBy: string | null
+  /** 以下 AI 字段只在后台接口下发；公开接口不带。 */
+  aiVerdict?: AiVerdict | null
+  aiScore?: number | null
+  aiNote?: string | null
+  aiModel?: string | null
+  aiReviewedAt?: string | null
   /**
    * 访问方式。隐私插件（password / whitelist）不进公开目录，
    * 只能通过 slug 直达详情页。
@@ -140,6 +152,12 @@ export interface PluginVersion {
   reviewNote: string | null
   reviewedAt: string | null
   reviewedBy: string | null
+  /** 以下 AI 字段只在后台接口下发。 */
+  aiVerdict?: AiVerdict | null
+  aiScore?: number | null
+  aiNote?: string | null
+  aiModel?: string | null
+  aiReviewedAt?: string | null
   addonId: string
   addonName: string
   addonSlug: string

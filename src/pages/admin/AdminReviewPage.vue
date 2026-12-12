@@ -2,10 +2,12 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  IconAutorenew,
   IconCheckCircle,
   IconGavel,
   IconOpenInNew,
   IconPendingActions,
+  IconPsychology,
   IconRefresh,
   IconStorage,
 } from '@/icons'
@@ -15,7 +17,7 @@ import EmptyState from '@/components/ui/EmptyState.vue'
 import LoadingSkeleton from '@/components/ui/LoadingSkeleton.vue'
 import ScPagination from '@/components/ui/ScPagination.vue'
 import { adminApi } from '@/api/admin'
-import type { PluginSummary, PluginVersion } from '@/api/types'
+import type { AiVerdict, PluginSummary, PluginVersion } from '@/api/types'
 import { CATEGORY_LABELS, CHANNEL_LABELS, detailRoute, KIND_LABELS } from '@/data/catalog'
 import { CONTENT_STATUS_LABELS, REVIEW_STATUS_OPTIONS } from '@/data/review'
 import { useSnackbar } from '@/composables/useSnackbar'
@@ -44,6 +46,41 @@ const tabs = [
   { value: 'plugins', label: '插件提交' },
   { value: 'versions', label: '版本文件' },
 ]
+
+const AI_LABELS: Record<AiVerdict, string> = {
+  safe: 'AI 通过',
+  suspect: 'AI 存疑',
+  violation: 'AI 违规',
+  blocked: '规则拦截',
+  unavailable: 'AI 不可用',
+}
+
+const AI_ACTIONS: Record<string, string> = {
+  published: '已自动发布',
+  rejected: '已自动驳回',
+  held: '留在待审',
+  skipped: '未处理',
+}
+
+function aiLabel(verdict?: AiVerdict | '' | null): string {
+  return verdict ? (AI_LABELS[verdict] ?? verdict) : '未审'
+}
+
+/** 手动重跑规则 + 模型审核：只对待审记录有效，用于模型不可用或改过内容之后。 */
+async function rerunAi(kind: 'plugin' | 'version', id: string, name: string): Promise<void> {
+  busy.value = id
+  try {
+    const result = await adminApi.rerunAiReview(kind, id)
+    const action = AI_ACTIONS[result.action] ?? result.action
+    if (result.success) snackbar.success(`${name}：${aiLabel(result.verdict)}，${action}`)
+    else snackbar.error(`${name}：${result.note || 'AI 未处理'}`)
+    await load()
+  } catch (error) {
+    snackbar.error(error instanceof Error ? error.message : 'AI 审核失败')
+  } finally {
+    busy.value = null
+  }
+}
 
 const activeCount = computed(() => total.value)
 
@@ -150,11 +187,24 @@ onMounted(load)
               <span class="md-tag" :class="`sc-status sc-status--${plugin.status}`">
                 {{ CONTENT_STATUS_LABELS[plugin.status] }}
               </span>
+              <span
+                v-if="plugin.aiVerdict"
+                class="md-tag"
+                :class="`sc-ai sc-ai--${plugin.aiVerdict}`"
+                :title="plugin.aiNote ?? undefined"
+              >
+                {{ aiLabel(plugin.aiVerdict) }}<template v-if="plugin.aiScore != null"> · {{ plugin.aiScore }}</template>
+              </span>
             </p>
             <p class="md-typescale-body-medium sc-muted sc-clamp-2">{{ plugin.summary }}</p>
             <p class="md-typescale-body-small sc-muted">
               作者 {{ plugin.author.username }} · {{ plugin.publishedVersionCount }}/{{ plugin.versionCount }} 个版本已发布 ·
               提交于 {{ formatRelative(plugin.publishedAt) }} · 更新于 {{ formatRelative(plugin.updatedAt) }}
+            </p>
+            <p v-if="plugin.aiVerdict" class="sc-review__ai md-typescale-body-small">
+              <M3Icon :icon="IconPsychology" :size="14" />
+              {{ plugin.aiNote || 'AI 未给出理由' }}
+              <template v-if="plugin.aiReviewedAt"> · {{ formatRelative(plugin.aiReviewedAt) }}</template>
             </p>
             <p v-if="plugin.reviewNote" class="sc-review__note md-typescale-body-small">
               上次审核意见：{{ plugin.reviewNote }}
@@ -170,6 +220,16 @@ onMounted(load)
                 @click="router.push(detailRoute(plugin.kind, plugin.slug))"
               />
             </M3Tooltip>
+            <M3Button
+              v-if="plugin.status === 'pending'"
+              variant="text"
+              size="sm"
+              :icon="IconAutorenew"
+              :disabled="busy === plugin.id"
+              @click="rerunAi('plugin', plugin.id, plugin.name)"
+            >
+              AI 重审
+            </M3Button>
             <M3Button
               v-if="plugin.status !== 'published'"
               variant="filled"
@@ -208,6 +268,14 @@ onMounted(load)
               <span class="md-tag" :class="`sc-status sc-status--${version.status}`">
                 {{ CONTENT_STATUS_LABELS[version.status] }}
               </span>
+              <span
+                v-if="version.aiVerdict"
+                class="md-tag"
+                :class="`sc-ai sc-ai--${version.aiVerdict}`"
+                :title="version.aiNote ?? undefined"
+              >
+                {{ aiLabel(version.aiVerdict) }}<template v-if="version.aiScore != null"> · {{ version.aiScore }}</template>
+              </span>
             </p>
             <p class="md-typescale-body-small sc-muted">
               {{ version.fileName }} · {{ formatBytes(version.fileSize) }} · 兼容
@@ -215,6 +283,11 @@ onMounted(load)
               {{ formatDateTime(version.publishedAt) }}
             </p>
             <p v-if="version.changelog" class="md-typescale-body-medium sc-muted sc-clamp-2">{{ version.changelog }}</p>
+            <p v-if="version.aiVerdict" class="sc-review__ai md-typescale-body-small">
+              <M3Icon :icon="IconPsychology" :size="14" />
+              {{ version.aiNote || 'AI 未给出理由' }}
+              <template v-if="version.aiReviewedAt"> · {{ formatRelative(version.aiReviewedAt) }}</template>
+            </p>
             <p v-if="version.reviewNote" class="sc-review__note md-typescale-body-small">
               上次审核意见：{{ version.reviewNote }}
             </p>
@@ -228,6 +301,16 @@ onMounted(load)
                 @click="router.push(detailRoute(version.addonKind, version.addonSlug))"
               />
             </M3Tooltip>
+            <M3Button
+              v-if="version.status === 'pending'"
+              variant="text"
+              size="sm"
+              :icon="IconAutorenew"
+              :disabled="busy === version.id"
+              @click="rerunAi('version', version.id, `${version.addonName} ${version.version}`)"
+            >
+              AI 重审
+            </M3Button>
             <M3Button
               v-if="version.status !== 'published'"
               variant="filled"
@@ -350,6 +433,36 @@ onMounted(load)
 .sc-review__note {
   margin-block-start: 6px;
   color: var(--md-sys-color-error);
+}
+
+.sc-review__ai {
+  margin-block-start: 6px;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.sc-ai {
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-ai--safe {
+  background-color: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+}
+
+.sc-ai--suspect {
+  background-color: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+}
+
+.sc-ai--violation,
+.sc-ai--blocked {
+  background-color: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.sc-ai--unavailable {
+  background-color: var(--md-sys-color-surface-container-highest);
+  color: var(--md-sys-color-on-surface-variant);
 }
 
 .sc-review__actions {

@@ -12,6 +12,7 @@ import type {
   AdminRole,
   AdminSummary,
   AdminVersionPage,
+  AiVerdict,
   GameVersionOption,
   PluginDetail,
   PluginVersion,
@@ -55,6 +56,16 @@ export const adminApi = {
       `/scforge/admin/versions/${encodeURIComponent(versionId)}/review`,
       body,
     ),
+
+  /** 手动重跑自动审核（规则 + 模型）；只对待审记录有效。 */
+  rerunAiReview: (kind: 'plugin' | 'version', id: string) =>
+    http.post<{
+      success: boolean
+      verdict: AiVerdict | ''
+      score: number
+      action: 'published' | 'rejected' | 'held' | 'skipped'
+      note: string | null
+    }>(`/scforge/admin/${kind === 'plugin' ? 'addons' : 'versions'}/${encodeURIComponent(id)}/ai-review`, {}),
 
   /** 全量插件列表（含待审核与已驳回）。 */
   allPlugins: (query: AdminListQuery = {}) =>
